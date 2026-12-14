@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import secrets
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
@@ -17,6 +18,7 @@ import torch
 import torch.nn as nn
 from flask import (
     Flask,
+    abort,
     jsonify,
     redirect,
     render_template,
@@ -34,7 +36,7 @@ from src.models import DANN
 
 
 APP_ROOT = Path(__file__).resolve().parent
-DEFAULT_MODEL_PATH = APP_ROOT / "outputs" / "dann_ddr_to_aptos_3class" / "best_dann.pt"
+DEFAULT_MODEL_PATH = APP_ROOT / "models" / "best_dann.pt"
 MODEL_PATH = Path(os.getenv("MODEL_PATH", str(DEFAULT_MODEL_PATH)))
 BACKBONE = os.getenv("BACKBONE", "efficientnet_b2")
 IMG_SIZE = int(os.getenv("IMG_SIZE", "260"))
@@ -46,30 +48,31 @@ PRESENTATION_URGENT_RECALL = float(os.getenv("PRESENTATION_URGENT_RECALL", "79.0
 MAX_BATCH_FILES = int(os.getenv("MAX_BATCH_FILES", "20"))
 ENABLE_GRADCAM = os.getenv("ENABLE_GRADCAM", "1") == "1"
 
+PUBLIC_DEMO = os.getenv("PUBLIC_DEMO", "0") == "1"
 ADMIN_USER = os.getenv("ADMIN_USER", "doctor")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
-if not ADMIN_PASSWORD:
+if not ADMIN_PASSWORD and not PUBLIC_DEMO:
     raise RuntimeError("Set ADMIN_PASSWORD before starting the web app.")
-FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY")
-if not FLASK_SECRET_KEY:
+FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY") or (secrets.token_hex(32) if PUBLIC_DEMO else None)
+if not FLASK_SECRET_KEY and not PUBLIC_DEMO:
     raise RuntimeError("Set FLASK_SECRET_KEY before starting the web app.")
 PREDICTION_LOG_PATH = APP_ROOT / "outputs" / "prediction_logs.jsonl"
 PREDICTION_ASSET_DIR = APP_ROOT / "outputs" / "prediction_assets"
 
 CLASS_INFO = {
     0: {
-        "label": "Class 0 (No DR)",
-        "message": "Patient is healthy. See you in a year for your annual checkup.",
+        "label": "Class 0 (No DR detected by model)",
+        "message": "The model did not detect diabetic retinopathy features in this image. This result does not rule out disease.",
         "urgency": "Routine",
     },
     1: {
         "label": "Class 1 (Mild/Moderate)",
-        "message": "Early signs of disease detected. Schedule a routine appointment with an eye doctor to monitor.",
+        "message": "The model detected features in the mild/moderate class. Please have the image reviewed by an eye-care professional.",
         "urgency": "Monitor",
     },
     2: {
         "label": "Class 2 (Severe/Proliferative)",
-        "message": "Vision-threatening disease detected. Urgent medical intervention required to prevent blindness.",
+        "message": "The model detected features in the severe class. Please seek prompt review by a qualified eye-care professional.",
         "urgency": "Urgent",
     },
 }
@@ -117,6 +120,8 @@ app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("MAX_UPLOAD_MB", "12")) * 1024 
 def login_required(fn: Callable) -> Callable:
     @wraps(fn)
     def wrapper(*args, **kwargs):
+        if PUBLIC_DEMO:
+            abort(404)
         if not session.get("is_admin"):
             return redirect(url_for("login", next=request.path))
         return fn(*args, **kwargs)
@@ -573,6 +578,7 @@ def index():
         img_size=IMG_SIZE,
         max_batch_files=MAX_BATCH_FILES,
         is_admin=bool(session.get("is_admin")),
+        public_demo=PUBLIC_DEMO,
     )
 
 
@@ -646,7 +652,7 @@ def predict():
     if file.filename == "":
         return jsonify({"error": "Empty filename."}), 400
 
-    patient = parse_patient_metadata(request.form)
+    patient = {} if PUBLIC_DEMO else parse_patient_metadata(request.form)
     gradcam_flag = str(request.form.get("gradcam", "1")).strip().lower()
     include_gradcam = ENABLE_GRADCAM and gradcam_flag not in {"0", "false", "no"}
 
@@ -663,26 +669,29 @@ def predict():
             else:
                 raise
 
-        asset_token = save_uploaded_asset(image)
-        result["asset_token"] = asset_token
+        asset_token = None if PUBLIC_DEMO else save_uploaded_asset(image)
+        if asset_token:
+            result["asset_token"] = asset_token
         result["file_name"] = file.filename
         result["patient"] = patient
 
-        log_row = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "mode": "single",
-            "file_name": file.filename,
-            "label": result["label"],
-            "urgency": result["urgency"],
-            "class_index": result["class_index"],
-            "confidence": result["confidence"],
-            "probabilities": result["probabilities"],
-            "asset_token": asset_token,
-            "patient_id": patient["patient_id"],
-            "age": patient["age"],
-            "conditions": patient["conditions"],
-        }
-        append_prediction_log(log_row)
+        if not PUBLIC_DEMO:
+            append_prediction_log(
+                {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "mode": "single",
+                    "file_name": file.filename,
+                    "label": result["label"],
+                    "urgency": result["urgency"],
+                    "class_index": result["class_index"],
+                    "confidence": result["confidence"],
+                    "probabilities": result["probabilities"],
+                    "asset_token": asset_token,
+                    "patient_id": patient["patient_id"],
+                    "age": patient["age"],
+                    "conditions": patient["conditions"],
+                }
+            )
 
         return jsonify(result)
     except RuntimeError as exc:
@@ -715,7 +724,7 @@ def predict_batch():
     if len(files) > MAX_BATCH_FILES:
         return jsonify({"error": f"Too many files. Maximum allowed is {MAX_BATCH_FILES}."}), 400
 
-    patient = parse_patient_metadata(request.form)
+    patient = {} if PUBLIC_DEMO else parse_patient_metadata(request.form)
     batch_id = datetime.now(timezone.utc).strftime("BATCH-%Y%m%d-%H%M%S") + f"-{uuid.uuid4().hex[:6]}"
 
     results: list[dict[str, Any]] = []
@@ -724,7 +733,7 @@ def predict_batch():
         try:
             image = Image.open(file.stream).convert("RGB")
             pred = predict_image(image, include_gradcam=False)
-            asset_token = save_uploaded_asset(image)
+            asset_token = None if PUBLIC_DEMO else save_uploaded_asset(image)
 
             row = {
                 "file_name": file.filename,
@@ -733,28 +742,30 @@ def predict_batch():
                 "class_index": pred["class_index"],
                 "confidence": pred["confidence"],
                 "probabilities": pred["probabilities"],
-                "asset_token": asset_token,
                 "patient": patient,
             }
+            if asset_token:
+                row["asset_token"] = asset_token
             results.append(row)
 
-            append_prediction_log(
-                {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "mode": "batch",
-                    "batch_id": batch_id,
-                    "file_name": file.filename,
-                    "label": pred["label"],
-                    "urgency": pred["urgency"],
-                    "class_index": pred["class_index"],
-                    "confidence": pred["confidence"],
-                    "probabilities": pred["probabilities"],
-                    "asset_token": asset_token,
-                    "patient_id": patient["patient_id"],
-                    "age": patient["age"],
-                    "conditions": patient["conditions"],
-                }
-            )
+            if not PUBLIC_DEMO:
+                append_prediction_log(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "mode": "batch",
+                        "batch_id": batch_id,
+                        "file_name": file.filename,
+                        "label": pred["label"],
+                        "urgency": pred["urgency"],
+                        "class_index": pred["class_index"],
+                        "confidence": pred["confidence"],
+                        "probabilities": pred["probabilities"],
+                        "asset_token": asset_token,
+                        "patient_id": patient["patient_id"],
+                        "age": patient["age"],
+                        "conditions": patient["conditions"],
+                    }
+                )
         except Exception as exc:  # pragma: no cover
             results.append({"file_name": file.filename or "unknown", "error": str(exc)})
         finally:

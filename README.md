@@ -1,11 +1,22 @@
+---
+title: RetinaCare DANN Screening Demo
+emoji: 👁️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 8502
+---
+
 # Diabetic Retinopathy Domain Adaptation
 
 This project includes:
 
 1. Source-only baseline (train on source, test on target).
 2. DANN model (Domain-Adversarial Neural Network) for domain adaptation.
-3. 3-class clinical triage mapping.
-4. Flask web app with explainability and deployment-ready setup.
+3. 3-class research screening output.
+4. Flask web app with explainability and deployment setup.
+
+The public demo is for academic illustration only. It is not a medical device and must not be used to diagnose, rule out disease, or guide treatment. Do not upload identifiable or confidential patient images.
 
 ## 1) Environment Setup
 
@@ -86,7 +97,7 @@ python -m src.train_dann \
 export FLASK_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 export ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
 export ADMIN_USER=doctor
-MODEL_PATH=outputs/dann_ddr_to_aptos_3class/best_dann.pt \
+MODEL_PATH=models/best_dann.pt \
 BACKBONE=efficientnet_b2 \
 IMG_SIZE=260 \
 python web_app.py
@@ -126,7 +137,8 @@ Run container:
 ```bash
 docker run --rm -p 8502:8502 \
   -e PORT=8502 \
-  -e MODEL_PATH=outputs/dann_ddr_to_aptos_3class/best_dann.pt \
+  -e MODEL_PATH=models/best_dann.pt \
+  -e PUBLIC_DEMO=1 \
   -e BACKBONE=efficientnet_b2 \
   -e IMG_SIZE=260 \
   -e ADMIN_USER="${ADMIN_USER:-doctor}" \
@@ -136,3 +148,21 @@ docker run --rm -p 8502:8502 \
 ```
 
 Note: deployment must include the trained checkpoint at `MODEL_PATH`.
+
+## 9) Publish a hosted demo with Hugging Face Spaces
+
+GitHub stores the source code; it does not run this Flask/PyTorch backend. GitHub Pages only serves static files. This repository includes a Docker Space configuration so the same code can run on a Docker-capable host.
+
+1. Sign in to Hugging Face and create a **new Space**. Choose **Docker** and set visibility to **Public** if you want anyone to use it.
+2. In the new Space's **Settings**, create the variable `PUBLIC_DEMO` with value `1`. Public mode hides patient metadata fields, processes uploads without saving image files or prediction history in this app, and hides the admin/report controls.
+3. Authenticate to Hugging Face on your computer using `hf auth login` (enter the token in the terminal prompt; never put it in this repository or share it in chat).
+4. From this project folder, add the Space as a remote and push the code. Replace the placeholders with your Hugging Face username and Space name:
+
+   ```bash
+   git remote add hf https://huggingface.co/spaces/USERNAME/SPACE_NAME
+   git push hf main
+   ```
+
+5. Wait for the Docker build to finish. The public app URL will be `https://USERNAME-SPACE_NAME.hf.space` (Hugging Face may normalize the Space name in this URL).
+
+The app's included checkpoint is `models/best_dann.pt`. On a public Space, image uploads are processed for inference but are not retained by this app. Hosting providers may still process operational metadata under their own terms, so use only non-identifiable sample images. This is a demo, not a clinical service.

@@ -186,7 +186,7 @@ function showSingleResult(payload) {
   }
 
   const patient = payload.patient || collectPatientMetadata();
-  resultPatient.textContent = patientLine(patient);
+  if (resultPatient) resultPatient.textContent = patientLine(patient);
 
   renderProbabilities(payload.probabilities || {});
 
@@ -198,7 +198,7 @@ function showSingleResult(payload) {
   }
 
   if (downloadReportBtn) {
-    downloadReportBtn.hidden = false;
+    downloadReportBtn.hidden = Boolean(window.PUBLIC_DEMO);
   }
   if (downloadBatchCsvBtn) {
     downloadBatchCsvBtn.hidden = true;

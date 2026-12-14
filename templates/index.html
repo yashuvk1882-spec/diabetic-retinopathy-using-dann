@@ -20,10 +20,10 @@
         <a href="#safety">Safety</a>
       </nav>
       <div class="nav-actions">
-        {% if is_admin %}
+          {% if is_admin %}
         <a class="ghost-btn" href="{{ url_for('admin') }}">Admin Dashboard</a>
         <a class="ghost-btn" href="{{ url_for('logout') }}">Logout</a>
-        {% else %}
+          {% elif not public_demo %}
         <a class="ghost-btn" href="{{ url_for('login') }}">Doctor Login</a>
         {% endif %}
         <a class="pill-btn" href="#screening">Start Screening</a>
@@ -34,10 +34,10 @@
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Domain-Adaptive Diabetic Retinopathy Assistant</p>
-          <h1>Explainable Retina Triage for Real Clinical Flow.</h1>
+          <h1>Retinal Image Screening Demo</h1>
           <p class="subtext">
-            DANN + EfficientNet-B2 screening with patient metadata capture, Grad-CAM evidence, confidence
-            distribution, batch triage, and downloadable clinical reports.
+            Upload a retinal fundus image to see the model's three-class screening result, confidence scores,
+            and an optional Grad-CAM visualization.
           </p>
           <div class="hero-actions">
             <a class="pill-btn" href="#screening">Upload Fundus Images</a>
@@ -48,28 +48,28 @@
         <aside class="hero-cards">
           <article>
             <h3>Class 0</h3>
-            <p>No DR detected. Annual checkup guidance.</p>
+            <p>No diabetic retinopathy features detected by the model.</p>
           </article>
           <article>
             <h3>Class 1</h3>
-            <p>Monitorable signs detected. Routine ophthalmology follow-up.</p>
+            <p>Mild or moderate class features detected by the model.</p>
           </article>
           <article>
             <h3>Class 2</h3>
-            <p>Vision-threatening findings. Urgent referral needed.</p>
+            <p>Severe class features detected by the model.</p>
           </article>
         </aside>
       </section>
 
       <section id="screening" class="screening-panel">
         <div class="panel-head">
-          <h2>Clinical Triage Interface</h2>
-          <p>Single image mode includes Grad-CAM heatmap and clinical PDF report.</p>
+          <h2>Upload a Retinal Image</h2>
+          <p>Supported formats: JPG, PNG, TIFF. Maximum file size: 12 MB.</p>
         </div>
 
         <div class="split-layout">
           <form id="predict-form" class="upload-card">
-            <div class="meta-grid">
+            {% if not public_demo %}<div class="meta-grid">
               <label>
                 Patient ID
                 <input id="patient-id" name="patient_id" type="text" placeholder="e.g., OPD-2026-104" />
@@ -82,7 +82,7 @@
                 Pre-existing Conditions
                 <textarea id="patient-conditions" name="conditions" rows="3" placeholder="e.g., HbA1c 9.2, Hypertension"></textarea>
               </label>
-            </div>
+            </div>{% endif %}
 
             <label for="image-input" class="dropzone" id="dropzone">
               <input id="image-input" name="image" type="file" accept="image/*" multiple hidden />
@@ -103,12 +103,12 @@
 
             <p class="small-note">
               {% if model_ready %}
-              Model ready: <code>{{ model_path }}</code> | backbone: <code>{{ backbone }}</code> | image size:
+              Model ready | backbone: <code>{{ backbone }}</code> | image size:
               <code>{{ img_size }}</code>
               {% else %}
-              Model checkpoint missing at <code>{{ model_path }}</code>. Train first or set <code>MODEL_PATH</code>.
+              Model checkpoint is missing. Configure <code>MODEL_PATH</code>.
               {% endif %}
-              <br />Batch limit: <code>{{ max_batch_files }}</code> files/request.
+              {% if public_demo %}<br />Public demo mode processes images for prediction without saving them or patient details. Do not upload identifiable patient information.{% else %}<br />Batch limit: <code>{{ max_batch_files }}</code> files/request.{% endif %}
             </p>
           </form>
 
@@ -122,7 +122,7 @@
               </div>
               <h3 id="result-label"></h3>
               <p id="result-message"></p>
-              <p class="patient-line" id="result-patient"></p>
+              {% if not public_demo %}<p class="patient-line" id="result-patient"></p>{% endif %}
 
               <div class="prob-headline">Confidence Distribution</div>
               <div class="prob-list" id="prob-list"></div>
@@ -133,9 +133,9 @@
                 <img id="cam-image" alt="Grad-CAM heatmap overlay" />
               </div>
 
-              <div class="result-actions">
+              {% if not public_demo %}<div class="result-actions">
                 <button class="ghost-btn" id="download-report-btn" type="button" hidden>Download Clinical Report</button>
-              </div>
+              </div>{% endif %}
             </div>
 
             <div id="batch-result" hidden>
@@ -185,10 +185,11 @@
       </section>
 
       <section id="safety" class="safety">
-        <h2>Safety Note</h2>
+        <h2>Research and Safety Notice</h2>
         <p>
-          This tool is for academic and screening support only. Final diagnosis and treatment
-          decisions must be made by qualified medical professionals.
+          This model is an academic demonstration and is not a medical device or diagnostic service. Its output
+          can be wrong and must not be used to diagnose, rule out disease, or choose treatment. Seek assessment
+          from a qualified eye-care professional. Do not upload identifiable or confidential patient images.
         </p>
       </section>
     </main>
@@ -196,6 +197,7 @@
     <script>
       window.MODEL_READY = {{ 'true' if model_ready else 'false' }};
       window.MAX_BATCH_FILES = {{ max_batch_files }};
+      window.PUBLIC_DEMO = {{ 'true' if public_demo else 'false' }};
     </script>
     <script src="{{ url_for('static', filename='script.js') }}"></script>
   </body>

@@ -68,11 +68,11 @@ function setLoading(isLoading, mode = "single") {
   forceBatchBtn.disabled = isLoading;
 
   if (mode === "batch") {
-    predictBtn.textContent = isLoading ? "Running Batch..." : "Run Triage";
-    forceBatchBtn.textContent = isLoading ? "Running Batch..." : "Run Batch Triage";
+    predictBtn.textContent = isLoading ? "Running Batch..." : "Analyze image";
+    forceBatchBtn.textContent = isLoading ? "Running Batch..." : "Analyze selected images";
   } else {
-    predictBtn.textContent = isLoading ? "Analyzing..." : "Run Triage";
-    forceBatchBtn.textContent = isLoading ? "Analyzing..." : "Run Batch Triage";
+    predictBtn.textContent = isLoading ? "Analyzing..." : "Analyze image";
+    forceBatchBtn.textContent = isLoading ? "Analyzing..." : "Analyze selected images";
   }
 
   if (downloadReportBtn) downloadReportBtn.disabled = isLoading;
